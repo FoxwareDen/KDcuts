@@ -1,8 +1,10 @@
 import { neon } from "@neondatabase/serverless";
 import { applicationDefault, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
 const applyChanges = process.argv.includes("--apply");
+const usersOnly = process.argv.includes("--users-only");
 const neonUrl = process.env.NEON_DATABASE_URL;
 const projectId =
   process.env.FIREBASE_PROJECT_ID ?? process.env.VITE_FIREBASE_PROJECT_ID;
@@ -21,6 +23,7 @@ initializeApp({
   projectId,
 });
 const firestore = getFirestore();
+const firebaseAuth = getAuth();
 
 const sources = [
   {
@@ -49,6 +52,215 @@ const sources = [
     fetch: () => sql`SELECT * FROM public.config`,
   },
 ];
+
+function getField(row, camelCase, snakeCase) {
+  return row[camelCase] ?? row[snakeCase];
+}
+
+function asDate(value) {
+  if (!value) return undefined;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw new Error(`Invalid date in Neon Auth user record.`);
+  }
+  return date;
+}
+
+async function loadNeonUsers() {
+  try {
+    const [users, accounts] = await Promise.all([
+      sql`SELECT * FROM neon_auth."user"`,
+      sql`SELECT "userId", "providerId", "accountId" FROM neon_auth.account`,
+    ]);
+
+    const accountsByUserId = new Map();
+    for (const account of accounts) {
+      const userId = getField(account, "userId", "user_id");
+      const providerId = getField(account, "providerId", "provider_id");
+      const accountId = getField(account, "accountId", "account_id");
+      if (!userId || !providerId || !accountId) {
+        throw new Error("A Neon Auth account is missing its user or provider ID.");
+      }
+
+      if (!accountsByUserId.has(String(userId))) {
+        accountsByUserId.set(String(userId), []);
+      }
+      accountsByUserId.get(String(userId)).push({
+        providerId: String(providerId),
+        accountId: String(accountId),
+      });
+    }
+
+    return users.map((row) => {
+      const uid = String(row.id ?? "");
+      const email = String(row.email ?? "").trim();
+      if (!uid || uid.length > 128 || uid.includes("/") || !email) {
+        throw new Error("A Neon Auth user has a missing or invalid ID or email.");
+      }
+
+      const providerData = [];
+      for (const account of accountsByUserId.get(uid) ?? []) {
+        if (account.providerId === "credential" || account.providerId === "email") {
+          continue;
+        }
+        if (account.providerId !== "google" && account.providerId !== "google.com") {
+          throw new Error(
+            `Unsupported Neon Auth provider "${account.providerId}" for user ${uid}.`
+          );
+        }
+        providerData.push({
+          uid: account.accountId,
+          providerId: "google.com",
+          email,
+          displayName: row.name ?? undefined,
+          photoURL: row.image ?? undefined,
+        });
+      }
+
+      const createdAt = asDate(getField(row, "createdAt", "created_at"));
+      const role = row.role == null ? undefined : String(row.role);
+      const banned = Boolean(row.banned ?? row.disabled ?? false);
+
+      return {
+        uid,
+        email,
+        displayName: row.name == null ? undefined : String(row.name),
+        emailVerified: Boolean(getField(row, "emailVerified", "email_verified")),
+        photoURL: row.image == null ? undefined : String(row.image),
+        disabled: banned,
+        providerData,
+        createdAt,
+        role,
+      };
+    });
+  } catch (error) {
+    throw new Error(
+      'Failed to read Neon Auth users. Expected Managed Better Auth tables neon_auth."user" and neon_auth.account.',
+      { cause: error }
+    );
+  }
+}
+
+async function findExistingFirebaseUsers(users) {
+  const existingByUid = new Map();
+
+  for (let offset = 0; offset < users.length; offset += 50) {
+    const batch = users.slice(offset, offset + 50);
+    const identifiers = batch.flatMap((user) => [
+      { uid: user.uid },
+      { email: user.email },
+    ]);
+    const result = await firebaseAuth.getUsers(identifiers);
+
+    for (const existing of result.users) {
+      existingByUid.set(existing.uid, existing);
+    }
+
+    for (const source of batch) {
+      const existingUid = existingByUid.get(source.uid);
+      if (existingUid && existingUid.email?.toLowerCase() !== source.email.toLowerCase()) {
+        throw new Error(
+          `Firebase already has a different email for Neon user ID ${source.uid}; resolve this account conflict before importing users.`
+        );
+      }
+
+      const existingEmail = result.users.find(
+        (existing) => existing.email?.toLowerCase() === source.email.toLowerCase()
+      );
+      if (existingEmail && existingEmail.uid !== source.uid) {
+        throw new Error(
+          `Firebase email ${source.email} belongs to a different UID; resolve this account conflict before importing users.`
+        );
+      }
+    }
+  }
+
+  return existingByUid;
+}
+
+async function migrateUsers() {
+  const users = await loadNeonUsers();
+  const emails = new Set();
+  for (const user of users) {
+    const normalizedEmail = user.email.toLowerCase();
+    if (emails.has(normalizedEmail)) {
+      throw new Error(`Neon Auth contains duplicate email addresses; refusing to import users.`);
+    }
+    emails.add(normalizedEmail);
+  }
+
+  const existingByUid = await findExistingFirebaseUsers(users);
+  const usersToImport = users.filter((user) => !existingByUid.has(user.uid));
+  const googleUsers = users.filter((user) => user.providerData.length > 0).length;
+  const passwordUsers = users.length - googleUsers;
+
+  console.log(
+    `${applyChanges ? "Migrating" : "Would migrate"} ${users.length} Neon Auth users ` +
+      `(${googleUsers} with Google sign-in, ${passwordUsers} without a linked Google account); ` +
+      `${existingByUid.size} already exist in Firebase.`
+  );
+  if (!applyChanges) return;
+
+  const successfullyImported = new Set(existingByUid.keys());
+  const importErrors = [];
+  for (let offset = 0; offset < usersToImport.length; offset += 1000) {
+    const batch = usersToImport.slice(offset, offset + 1000);
+    const result = await firebaseAuth.importUsers(
+      batch.map((user) => ({
+        uid: user.uid,
+        email: user.email,
+        displayName: user.displayName,
+        emailVerified: user.emailVerified,
+        photoURL: user.photoURL,
+        disabled: user.disabled,
+        providerData: user.providerData,
+        metadata: user.createdAt
+          ? { creationTime: user.createdAt.toUTCString() }
+          : undefined,
+      }))
+    );
+
+    const failedIndexes = new Set(result.errors.map((error) => error.index));
+    for (const [index, user] of batch.entries()) {
+      if (failedIndexes.has(index)) {
+        const importError = result.errors.find((error) => error.index === index);
+        importErrors.push(
+          `Firebase rejected Neon user ID ${user.uid}: ${importError?.error.message ?? "unknown error"}`
+        );
+      } else {
+        successfullyImported.add(user.uid);
+      }
+    }
+  }
+
+  const migratedUsers = users.filter((user) => successfullyImported.has(user.uid));
+  for (let offset = 0; offset < migratedUsers.length; offset += 400) {
+    const batchUsers = migratedUsers.slice(offset, offset + 400);
+    const refs = batchUsers.map((user) => firestore.collection("users").doc(user.uid));
+    const snapshots = await firestore.getAll(...refs);
+    const batch = firestore.batch();
+
+    for (const [index, user] of batchUsers.entries()) {
+      const data = {
+        uid: user.uid,
+        email: user.email,
+        name: user.displayName ?? "",
+        ...(user.createdAt ? { createdAt: user.createdAt } : {}),
+        ...(user.role ? { role: user.role } : {}),
+        ...(!user.role && !snapshots[index].exists ? { role: "client" } : {}),
+      };
+      batch.set(refs[index], data, { merge: true });
+    }
+    await batch.commit();
+  }
+
+  if (importErrors.length > 0) {
+    throw new Error(
+      `${importErrors.length} Firebase user import(s) failed after successful users and profiles were saved:\n` +
+        importErrors.join("\n")
+    );
+  }
+}
 
 function toFirestoreValue(value) {
   if (typeof value === "bigint") return value.toString();
@@ -151,15 +363,23 @@ async function migrateSource(source) {
 async function main() {
   console.log(
     applyChanges
-      ? `Writing data to Firebase project ${projectId}. Existing matching documents will be merged.`
-      : `Dry run for Firebase project ${projectId}; pass --apply to write data.`
+      ? `${usersOnly ? "Migrating users only" : "Writing data"} to Firebase project ${projectId}. Existing matching documents will be merged.`
+      : `Dry run for Firebase project ${projectId}${usersOnly ? " (users only)" : ""}; pass --apply to write data.`
   );
 
-  for (const source of sources) {
-    await migrateSource(source);
+  await migrateUsers();
+
+  if (!usersOnly) {
+    for (const source of sources) {
+      await migrateSource(source);
+    }
   }
 
-  console.log(applyChanges ? "Migration complete." : "Dry run complete; no Firebase data was changed.");
+  console.log(
+    applyChanges
+      ? "Migration complete."
+      : "Dry run complete; no Firebase data was changed."
+  );
 }
 
 main().catch((error) => {

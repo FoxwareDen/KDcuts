@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "migrate:firebase": "node --env-file=.env scripts/migrate-neon-to-firebase.mjs"
+    "migrate:firebase": "node --env-file=.env scripts/migrate-neon-to-firebase.mjs",
+    "migrate:firebase:users": "node --env-file=.env scripts/migrate-neon-to-firebase.mjs --users-only"
   },
   "dependencies": {
     "@neondatabase/neon-js": "^0.1.0-beta.22",
