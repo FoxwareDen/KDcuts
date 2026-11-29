@@ -18,7 +18,8 @@ import {
   X,
 } from "lucide-react";
 
-import { getBulkBookings, updateBookingStatus, type Booking, type BookingClientData, type BookingStatus } from "@/lib/booking";
+import { getBulkBookings, updateBookingStatus,  type BookingClientData, } from "@/lib/booking.fb";
+import type { Booking, BookingStatus } from "@/lib/booking";
 
 interface FullBooking extends Booking, BookingClientData { }
 
@@ -33,7 +34,7 @@ function BookingCard({
   onStatusChange,
 }: {
   booking: FullBooking;
-  onStatusChange: (id: number, status: BookingStatus) => void;
+  onStatusChange: (id: string, status: BookingStatus) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -166,7 +167,7 @@ export function BookingsKanban() {
   }, [])
 
 
-  const handleStatusChange = async (id: number, newStatus: BookingStatus) => {
+  const handleStatusChange = async (id: string, newStatus: BookingStatus) => {
     // TODO: update booking detail
     const res = await updateBookingStatus(id, newStatus);
 

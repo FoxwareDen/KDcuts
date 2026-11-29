@@ -28,8 +28,8 @@ import {
   Repeat,
   Loader2,
 } from "lucide-react";
-import { addCalendarEntry, deleteCalenderEntry, getCalenderEntries, getSlotGenerationConfig, upsertSlotConfig, type Calendar, type SlotGenerationConfig } from "@/lib/calender";
-import { getUserSession, type MetaData } from "@/lib/db";
+import { addCalendarEntry, deleteCalenderEntry, getCalenderEntries, getSlotGenerationConfig, upsertSlotConfig, type Calendar, type CalendarEntry, type SlotGenerationConfig } from "@/lib/calender.fb";
+import { getUserSession} from "@/lib/db.fb";
 
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullDayNames = [
@@ -42,9 +42,7 @@ const fullDayNames = [
   "Saturday",
 ];
 
-// Client-side wrapper to add id
-interface CalendarWithId extends Calendar, MetaData {
-}
+type CalendarWithId = CalendarEntry;
 
 const initialConfig: SlotGenerationConfig = {
   slotDuration: 30,
@@ -169,7 +167,7 @@ function CalendarEntryCard({
 function AddEntryDialog({
   onAdd,
 }: {
-  onAdd: (entry: Omit<Calendar, "user_id">) => void;
+  onAdd: (entry: Omit<Calendar, "user_id">) => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [startDate, setStartDate] = useState<Date | undefined>(new Date());
@@ -241,7 +239,7 @@ function AddEntryDialog({
 
     try {
       // Call the onAdd function
-      await Promise.resolve(onAdd({
+      await onAdd({
         start_date: startDate.toISOString().split("T")[0],
         end_date: endDate?.toISOString().split("T")[0],
         start_time: startTime,
@@ -249,7 +247,7 @@ function AddEntryDialog({
         days_of_week: selectedDays,
         frequency: "weekly",
         buffer_minutes: bufferMinutes,
-      }));
+      });
 
       // Show success feedback
       setSubmitSuccess(true);
@@ -474,6 +472,8 @@ export function CalendarConfig() {
       }
     })()
   }, [])
+
+
   // Gets config 
   useEffect(() => {
     (async () => {
@@ -485,12 +485,12 @@ export function CalendarConfig() {
         if (result) {
           setConfig(prev => ({
             ...prev,
-            bufferMinutes: result.bufferminutes,
-            businessEndHour: result.businessendhour,
-            businessStartHour: result.businessstarthour,
-            maxAdvanceMonths: result.maxadvancemonths,
-            minAdvanceDays: result.minadvancedays,
-            slotDuration: result.slotduration
+            bufferMinutes: result.bufferMinutes,
+            businessEndHour: result.businessEndHour,
+            businessStartHour: result.businessStartHour,
+            maxAdvanceMonths: result.maxAdvanceMonths,
+            minAdvanceDays: result.minAdvanceDays,
+            slotDuration: result.slotDuration
           }));
         }
 
@@ -527,22 +527,22 @@ export function CalendarConfig() {
 
   const handleAddEntry = async (entry: Omit<Calendar, "user_id">) => {
     const data = await getUserSession();
-
-    if (!data) return;
+    if (!data || !data.user) return;
 
     const res = await addCalendarEntry({
       ...entry,
-      user_id: data.user.id
-    })
+      user_id: data.user.uid
+    });
 
-    console.log(res);
-    // setEntries((prev) => [...prev, newEntry]);
+    if (res) {
+      setEntries((prev) => [...prev, res]);
+    }
   };
 
   const handleDeleteEntry = async (id: string) => {
-    const res = await deleteCalenderEntry(Number(id));
+    const res = await deleteCalenderEntry(id);
     if (!res) return;
-    setEntries((prev) => prev.filter((e) => e.id !== Number(id)));
+    setEntries((prev) => prev.filter((e) => e.id !== id));
   };
 
   return (
