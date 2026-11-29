@@ -2,7 +2,7 @@
 
 ## Migrating Neon data to Firebase
 
-The migration script copies users from Neon Managed Better Auth into Firebase Authentication and creates matching `users/{uid}` Firestore profiles. It also copies rows from the Neon tables `bookings`, `booking_data`, `services`, `calendar`, and `config` into their Firebase collections. It is a dry run unless `--apply` is passed. Re-running it is safe for the same source data: documents use their original IDs and matching destination documents are merged.
+The migration script copies users from Neon Managed Better Auth into Firebase Authentication and creates matching `users/{uid}` Firestore profiles. It also copies rows from the Neon tables `bookings`, `booking_data`, `services`, `calendar`, and `config` into their Firebase collections. It is a dry run unless `--apply` is passed. Re-running it is safe for the same source data: documents use their original IDs and matching destination documents are merged. If an email already belongs to a Firebase account with a different UID, that Firebase UID is retained and matching `user_id` references in migrated rows are remapped to it.
 
 Requirements:
 

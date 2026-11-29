@@ -142,7 +142,8 @@ async function loadNeonUsers() {
 }
 
 async function findExistingFirebaseUsers(users) {
-  const existingByUid = new Map();
+  const existingByNeonUid = new Map();
+  const userIdMap = new Map(users.map((user) => [user.uid, user.uid]));
 
   for (let offset = 0; offset < users.length; offset += 50) {
     const batch = users.slice(offset, offset + 50);
@@ -151,10 +152,12 @@ async function findExistingFirebaseUsers(users) {
       { email: user.email },
     ]);
     const result = await firebaseAuth.getUsers(identifiers);
-
-    for (const existing of result.users) {
-      existingByUid.set(existing.uid, existing);
-    }
+    const existingByUid = new Map(result.users.map((user) => [user.uid, user]));
+    const existingByEmail = new Map(
+      result.users
+        .filter((user) => user.email)
+        .map((user) => [user.email.toLowerCase(), user])
+    );
 
     for (const source of batch) {
       const existingUid = existingByUid.get(source.uid);
@@ -164,18 +167,16 @@ async function findExistingFirebaseUsers(users) {
         );
       }
 
-      const existingEmail = result.users.find(
-        (existing) => existing.email?.toLowerCase() === source.email.toLowerCase()
-      );
-      if (existingEmail && existingEmail.uid !== source.uid) {
-        throw new Error(
-          `Firebase email ${source.email} belongs to a different UID; resolve this account conflict before importing users.`
-        );
+      const existingEmail = existingByEmail.get(source.email.toLowerCase());
+      const existing = existingUid ?? existingEmail;
+      if (existing) {
+        existingByNeonUid.set(source.uid, existing);
+        userIdMap.set(source.uid, existing.uid);
       }
     }
   }
 
-  return existingByUid;
+  return { existingByNeonUid, userIdMap };
 }
 
 async function migrateUsers() {
@@ -189,19 +190,28 @@ async function migrateUsers() {
     emails.add(normalizedEmail);
   }
 
-  const existingByUid = await findExistingFirebaseUsers(users);
-  const usersToImport = users.filter((user) => !existingByUid.has(user.uid));
+  const { existingByNeonUid, userIdMap } = await findExistingFirebaseUsers(users);
+  const usersToImport = users.filter((user) => !existingByNeonUid.has(user.uid));
   const googleUsers = users.filter((user) => user.providerData.length > 0).length;
   const passwordUsers = users.length - googleUsers;
+  const remappedUsers = [...userIdMap].filter(
+    ([sourceUid, targetUid]) => sourceUid !== targetUid
+  ).length;
 
   console.log(
     `${applyChanges ? "Migrating" : "Would migrate"} ${users.length} Neon Auth users ` +
       `(${googleUsers} with Google sign-in, ${passwordUsers} without a linked Google account); ` +
-      `${existingByUid.size} already exist in Firebase.`
+      `${existingByNeonUid.size} already exist in Firebase.`
   );
-  if (!applyChanges) return;
+  if (remappedUsers > 0) {
+    console.log(
+      `${remappedUsers} Neon user(s) matched an existing Firebase account by email; ` +
+        `their Firebase UIDs will be retained and matching user_id references remapped.`
+    );
+  }
+  if (!applyChanges) return userIdMap;
 
-  const successfullyImported = new Set(existingByUid.keys());
+  const successfullyImported = new Set(existingByNeonUid.keys());
   const importErrors = [];
   for (let offset = 0; offset < usersToImport.length; offset += 1000) {
     const batch = usersToImport.slice(offset, offset + 1000);
@@ -236,13 +246,16 @@ async function migrateUsers() {
   const migratedUsers = users.filter((user) => successfullyImported.has(user.uid));
   for (let offset = 0; offset < migratedUsers.length; offset += 400) {
     const batchUsers = migratedUsers.slice(offset, offset + 400);
-    const refs = batchUsers.map((user) => firestore.collection("users").doc(user.uid));
+    const refs = batchUsers.map((user) =>
+      firestore.collection("users").doc(userIdMap.get(user.uid))
+    );
     const snapshots = await firestore.getAll(...refs);
     const batch = firestore.batch();
 
     for (const [index, user] of batchUsers.entries()) {
+      const targetUid = userIdMap.get(user.uid);
       const data = {
-        uid: user.uid,
+        uid: targetUid,
         email: user.email,
         name: user.displayName ?? "",
         ...(user.createdAt ? { createdAt: user.createdAt } : {}),
@@ -260,6 +273,8 @@ async function migrateUsers() {
         importErrors.join("\n")
     );
   }
+
+  return userIdMap;
 }
 
 function toFirestoreValue(value) {
@@ -320,7 +335,7 @@ function convertRow(table, row) {
   return toFirestoreValue(data);
 }
 
-async function migrateSource(source) {
+async function migrateSource(source, userIdMap) {
   let rows;
   try {
     rows = await source.fetch();
@@ -338,10 +353,18 @@ async function migrateSource(source) {
     );
   }
 
-  const documents = rows.map((row) => ({
-    id: documentId(source.table, row),
-    data: convertRow(source.table, row),
-  }));
+  const documents = rows.map((row) => {
+    const data = convertRow(source.table, row);
+    const sourceUserId = data.user_id == null ? undefined : String(data.user_id);
+    if (sourceUserId && userIdMap.has(sourceUserId)) {
+      data.user_id = userIdMap.get(sourceUserId);
+    }
+
+    return {
+      id: documentId(source.table, row),
+      data,
+    };
+  });
 
   console.log(
     `${applyChanges ? "Migrating" : "Would migrate"} ${documents.length} ` +
@@ -367,11 +390,11 @@ async function main() {
       : `Dry run for Firebase project ${projectId}${usersOnly ? " (users only)" : ""}; pass --apply to write data.`
   );
 
-  await migrateUsers();
+  const userIdMap = await migrateUsers();
 
   if (!usersOnly) {
     for (const source of sources) {
-      await migrateSource(source);
+      await migrateSource(source, userIdMap);
     }
   }
 
