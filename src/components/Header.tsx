@@ -11,7 +11,6 @@ import { auth, db } from "@/lib/firebase";
 export function Header() {
   const [user, setUser] = useState<any>(null);
   const [role, setRole] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
@@ -31,7 +30,6 @@ export function Header() {
         setUser(null);
         setRole(null);
       }
-      setLoading(false);
     });
 
     return () => unsubscribe();

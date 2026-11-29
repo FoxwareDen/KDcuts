@@ -3,6 +3,33 @@ import type { Booking } from './booking';
 // import { client, type MetaData } from './db';
 // import { convertCalendarToEntry, type CalendarEntry } from './utils';
 
+export interface Calendar {
+  start_date: string;
+  end_date?: string;
+  start_time: string;
+  end_time: string;
+  days_of_week: number[];
+  frequency?: "weekly";
+  buffer_minutes?: number;
+  user_id?: string | null;
+}
+
+export interface AvailableSlot {
+  date: string;
+  start_time: string;
+  end_time: string;
+  duration: number;
+}
+
+export interface SlotGenerationConfig {
+  slotDuration: number;
+  bufferMinutes: number;
+  minAdvanceDays: number;
+  maxAdvanceMonths: number;
+  businessStartHour?: number;
+  businessEndHour?: number;
+}
+
 // export interface Calendar {
 //   start_date: string;
 //   end_date?: string;

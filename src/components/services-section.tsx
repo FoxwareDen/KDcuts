@@ -1,7 +1,6 @@
 import useFetch from "@/hooks/useFetch";
 import { getSlotGenerationConfig } from "@/lib/calender.fb";
-import { type Service } from "@/lib/settings";
-import { getServices } from "@/lib/settings.fb";
+import { getServices, type Service } from "@/lib/settings.fb";
 import { Scissors, SprayCan, BadgeCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -55,7 +54,7 @@ export function ServicesSection() {
                     <Icon className="size-5 text-primary" />
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    {config?.slotduration} min
+                    {config?.slotDuration} min
                   </span>
                 </div>
 

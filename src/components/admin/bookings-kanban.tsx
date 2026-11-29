@@ -34,7 +34,7 @@ function BookingCard({
   onStatusChange,
 }: {
   booking: FullBooking;
-  onStatusChange: (id: number, status: BookingStatus) => void;
+  onStatusChange: (id: string, status: BookingStatus) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -167,7 +167,7 @@ export function BookingsKanban() {
   }, [])
 
 
-  const handleStatusChange = async (id: number, newStatus: BookingStatus) => {
+  const handleStatusChange = async (id: string, newStatus: BookingStatus) => {
     // TODO: update booking detail
     const res = await updateBookingStatus(id, newStatus);
 

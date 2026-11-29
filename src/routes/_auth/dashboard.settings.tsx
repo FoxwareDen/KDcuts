@@ -6,8 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Check, X, AlertTriangle } from "lucide-react";
 import { createFileRoute } from "@tanstack/react-router";
-import { addService, deleteService, getServices, type Service} from "@/lib/settings.fb";
-import type { MetaData } from "@/lib/db";
+import { addService, deleteService, getServices, type Service, type ServiceResponse } from "@/lib/settings.fb";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,12 +23,17 @@ const generateUniqueId = () => {
   return `temp-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
 };
 
+type EditableService = Service & {
+  tempId: string;
+  id?: ServiceResponse["id"];
+  created_at?: ServiceResponse["created_at"];
+  updated_at?: ServiceResponse["updated_at"];
+};
+
 export const Route = createFileRoute("/_auth/dashboard/settings")({
   component: function() {
-    const [services, setServices] = useState<
-      (Service & { tempId: string } & Partial<MetaData>)[]
-    >([]);
-    const [deletedServices, setDeletedServices] = useState<(Service & { tempId: string } & MetaData)[]>([]);
+    const [services, setServices] = useState<EditableService[]>([]);
+    const [deletedServices, setDeletedServices] = useState<string[]>([]);
     const [saved, setSaved] = useState(false);
     const [isLoading, setIsLoading] = useState(true); // Added loading state
     const hasLoaded = useRef(false); // Prevent multiple loads
@@ -44,12 +48,12 @@ export const Route = createFileRoute("/_auth/dashboard/settings")({
       getServices().then((services) => {
         if (services) {
           // Use the service ID as tempId if it exists, otherwise generate a new one
-          const newServices = services.map((service) => {
+          const newServices: EditableService[] = services.map((service) => {
             return {
               ...service,
               tempId: service.id ? `db-${service.id}` : generateUniqueId()
             };
-          }) as (Service & { tempId: string } & Partial<MetaData>)[];
+          });
 
           // Filter out any duplicates by ID
           const uniqueServices = Array.from(
@@ -99,8 +103,8 @@ export const Route = createFileRoute("/_auth/dashboard/settings")({
 
       const deletedService = services.find(service => service.tempId === serviceToDelete);
 
-      if (deletedService?.id != undefined) {
-        setDeletedServices([...deletedServices, deletedService as Service & { tempId: string } & MetaData]);
+      if (deletedService?.id) {
+        setDeletedServices([...deletedServices, deletedService.id]);
       }
 
       // Always remove from current services
@@ -120,28 +124,23 @@ export const Route = createFileRoute("/_auth/dashboard/settings")({
       setSaved(true);
 
       try {
-        // Delete removed services that have an ID (from database)
-        await Promise.all(deletedServices.map(service => {
-          if (service.id) {
-            return deleteService(service.id);
-          }
-          return Promise.resolve();
-        }));
-
-        // Add new services (without ID)
         const newServices = services.filter(service => !service.id);
-        await Promise.all(newServices.map(service =>
-          addService(service.service, service.description, service.price)
-        ));
+        const results = await Promise.all([
+          ...deletedServices.map((id) => deleteService(id)),
+          ...newServices.map((service) =>
+            addService(service.service, service.description, service.price)
+          ),
+        ]);
+        if (results.some((result) => !result)) {
+          throw new Error("One or more service changes could not be saved.");
+        }
 
-        const googoogaga = services.map(service => {
-          return {
-            ...service,
-            id: service.id || Math.floor(Math.random() * 1_0000_000)
-          };
-        });
-
-        setServices(googoogaga);
+        const savedServices = await getServices();
+        if (!savedServices) throw new Error("Could not reload saved services.");
+        setServices(savedServices.map((service) => ({
+          ...service,
+          tempId: `db-${service.id}`,
+        })));
 
         // Clear deleted services after successful save
         setDeletedServices([]);

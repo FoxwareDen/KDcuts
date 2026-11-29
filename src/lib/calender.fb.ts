@@ -6,7 +6,6 @@ import {
   deleteDoc, 
   Timestamp
 } from "firebase/firestore";
-import { convertCalendarToEntry, type CalendarEntry } from "./utils";
 
 export interface Calendar {
   start_date: string;
@@ -17,6 +16,10 @@ export interface Calendar {
   frequency?: "weekly";
   buffer_minutes?: number;
   user_id?: string | null;  // optional – set to null if not logged in
+}
+
+export interface CalendarEntry extends Calendar {
+  id: string;
 }
 
 export interface AvailableSlot {
@@ -54,7 +57,7 @@ export async function getCalenderEntries(): Promise<CalendarEntry[] | null> {
       if (data.end_date instanceof Timestamp) {
         data.end_date = data.end_date.toDate().toISOString().split("T")[0];
       }
-      return { id: d.id, ...data } as unknown as CalendarEntry;
+      return { id: d.id, ...data } as CalendarEntry;
     });
   } catch (error) {
     console.error(error);
@@ -77,7 +80,7 @@ export async function addCalenderEntries(calendars: Calendar[]): Promise<boolean
   try {
     const userId = getCurrentUserId(); // may be null
     const entries = calendars.map(cal => ({
-      ...convertCalendarToEntry(cal),
+      ...cal,
       user_id: userId, // store null if not logged in
     }));
     await Promise.all(
@@ -96,16 +99,16 @@ export async function addCalendarEntry(calendar: Calendar): Promise<CalendarEntr
     const data = { ...calendar, user_id: userId };
     const docRef = await addDoc(collection(db, "calendar"), data);
     const snap = await getDoc(docRef);
-    return snap.exists() ? ({ id: snap.id, ...snap.data() } as unknown as CalendarEntry) : null;
+    return snap.exists() ? ({ id: snap.id, ...snap.data() } as CalendarEntry) : null;
   } catch (error) {
     console.error(error);
     return null;
   }
 }
 
-export async function deleteCalenderEntry(id: number): Promise<boolean> {
+export async function deleteCalenderEntry(id: string): Promise<boolean> {
   try {
-    await deleteDoc(doc(db, "calendar", id.toString()));
+    await deleteDoc(doc(db, "calendar", id));
     return true;
   } catch (error) {
     console.error(error);

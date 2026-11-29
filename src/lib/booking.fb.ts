@@ -35,7 +35,7 @@ export async function addBooking(
     start_time: string;
     end_time: string;
     duration: number;
-    user_id: string;
+    user_id: string | null;
   },
   bookingDetails: BookingDetails
 ): Promise<boolean> {

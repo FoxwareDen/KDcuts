@@ -17,13 +17,12 @@ import { addBooking, getBookings } from "@/lib/booking.fb";
 import TimeSlotSelector from "./TimeSlotSelector";
 import useFetch from "@/hooks/useFetch";
 import { getServices, type ServiceResponse } from "@/lib/settings.fb";
-import type { Booking } from "@/lib/booking";
 import { getUserSession } from "@/lib/db.fb";
 
 const initialServices: ServiceResponse[] = [
-  { id: 1, service: "Classic Haircut", price: 100, created_at: "2026-02-02T10:00:00Z", description: "This is a description" },
-  { id: 2, service: "Beard Trim & Shape", price: 100, created_at: "2026-02-02T10:00:00Z", description: "This is a description" },
-  { id: 3, service: "The Full Experience", price: 100, created_at: "2026-02-02T10:00:00Z", description: "This is a description" },
+  { id: "initial-1", service: "Classic Haircut", price: 100, created_at: "2026-02-02T10:00:00Z", updated_at: null, description: "This is a description" },
+  { id: "initial-2", service: "Beard Trim & Shape", price: 100, created_at: "2026-02-02T10:00:00Z", updated_at: null, description: "This is a description" },
+  { id: "initial-3", service: "The Full Experience", price: 100, created_at: "2026-02-02T10:00:00Z", updated_at: null, description: "This is a description" },
 ];
 
 
@@ -32,7 +31,7 @@ const fetchAndGenerateAvalibleSlots = async () => {
 
   if (!calendars) throw new Error("Failed to fetch calender entries");
 
-  const bookings = await getBookings() as Booking[] | null;
+  const bookings = await getBookings();
   //
   if (!bookings) throw new Error("Failed to fetch bookings");
 
@@ -42,17 +41,17 @@ const fetchAndGenerateAvalibleSlots = async () => {
 
 
   const today = new Date();
-  const startDate = format(addDays(today, Number(slotGenerationConfig.minadvancedays || 2)), 'yyyy-MM-dd');
-  const endDate = format(addMonths(today, Number(slotGenerationConfig.maxadvancemonths || 1)), 'yyyy-MM-dd');
+  const startDate = format(addDays(today, slotGenerationConfig.minAdvanceDays || 2), 'yyyy-MM-dd');
+  const endDate = format(addMonths(today, slotGenerationConfig.maxAdvanceMonths || 1), 'yyyy-MM-dd');
 
   // Generate available slots with constraints
   const config: SlotGenerationConfig = {
-    slotDuration: slotGenerationConfig.slotduration || 40,
-    bufferMinutes: slotGenerationConfig.bufferminutes || 15, // 15-minute buffer
-    minAdvanceDays: slotGenerationConfig.minadvancedays || 2, // Book at least 2 days in advance
-    maxAdvanceMonths: slotGenerationConfig.maxadvancemonths || 2, // Book up to 2 months in advance
-    businessStartHour: slotGenerationConfig.businessstarthour || 8,
-    businessEndHour: slotGenerationConfig.businessendhour || 18
+    slotDuration: slotGenerationConfig.slotDuration || 40,
+    bufferMinutes: slotGenerationConfig.bufferMinutes || 15, // 15-minute buffer
+    minAdvanceDays: slotGenerationConfig.minAdvanceDays || 2, // Book at least 2 days in advance
+    maxAdvanceMonths: slotGenerationConfig.maxAdvanceMonths || 2, // Book up to 2 months in advance
+    businessStartHour: slotGenerationConfig.businessStartHour || 8,
+    businessEndHour: slotGenerationConfig.businessEndHour || 18
   };
 
   const availableSlots = generateAvailableSlots(
@@ -135,7 +134,7 @@ export function BookingSection() {
           start_time: selectedSlot.start_time + ':00', // Add seconds
           end_time: selectedSlot.end_time + ':00',     // Add seconds  
           duration: Number(selectedSlot.duration),
-          user_id: data?.user.id || null
+          user_id: data?.user?.uid ?? null
         }, {
           email: formData.email,
           name: formData.name,

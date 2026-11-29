@@ -6,8 +6,7 @@ import {
   deleteDoc,
   serverTimestamp,
 } from "firebase/firestore";
-import { db } from "./db.fb";
-import type { MetaData } from "./db";
+import { db } from "./firebase";
 
 export interface Service {
   service: string;
@@ -15,7 +14,11 @@ export interface Service {
   price: number;
 }
 
-export type ServiceResponse = Service & MetaData; // MetaData.id is now string
+export type ServiceResponse = Service & {
+  id: string;
+  created_at: string | null;
+  updated_at: string | null;
+};
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -24,7 +27,8 @@ const servicesCol = () => collection(db, "services");
 function docToService(id: string, d: Record<string, any>): ServiceResponse {
   return {
     id,
-    created_at:  d.created_at ?? "",
+    created_at: d.created_at?.toDate?.()?.toISOString() ?? d.created_at ?? null,
+    updated_at: d.updated_at?.toDate?.()?.toISOString() ?? d.updated_at ?? null,
     service:     d.service,
     description: d.description,
     price:       d.price,

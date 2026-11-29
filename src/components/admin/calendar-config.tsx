@@ -28,9 +28,8 @@ import {
   Repeat,
   Loader2,
 } from "lucide-react";
-import { addCalendarEntry, deleteCalenderEntry, getCalenderEntries, getSlotGenerationConfig, upsertSlotConfig, type Calendar, type SlotGenerationConfig } from "@/lib/calender.fb";
+import { addCalendarEntry, deleteCalenderEntry, getCalenderEntries, getSlotGenerationConfig, upsertSlotConfig, type Calendar, type CalendarEntry, type SlotGenerationConfig } from "@/lib/calender.fb";
 import { getUserSession} from "@/lib/db.fb";
-import  {type MetaData } from "@/lib/db";
 
 const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const fullDayNames = [
@@ -43,9 +42,7 @@ const fullDayNames = [
   "Saturday",
 ];
 
-// Client-side wrapper to add id
-interface CalendarWithId extends Calendar, MetaData {
-}
+type CalendarWithId = CalendarEntry;
 
 const initialConfig: SlotGenerationConfig = {
   slotDuration: 30,
@@ -488,12 +485,12 @@ export function CalendarConfig() {
         if (result) {
           setConfig(prev => ({
             ...prev,
-            bufferMinutes: result.bufferminutes,
-            businessEndHour: result.businessendhour,
-            businessStartHour: result.businessstarthour,
-            maxAdvanceMonths: result.maxadvancemonths,
-            minAdvanceDays: result.minadvancedays,
-            slotDuration: result.slotduration
+            bufferMinutes: result.bufferMinutes,
+            businessEndHour: result.businessEndHour,
+            businessStartHour: result.businessStartHour,
+            maxAdvanceMonths: result.maxAdvanceMonths,
+            minAdvanceDays: result.minAdvanceDays,
+            slotDuration: result.slotDuration
           }));
         }
 
@@ -534,18 +531,18 @@ export function CalendarConfig() {
 
     const res = await addCalendarEntry({
       ...entry,
-      user_id: data.user.uuid
+      user_id: data.user.uid
     });
 
     if (res) {
-      setEntries((prev) => [...prev, res as unknown as CalendarWithId]);
+      setEntries((prev) => [...prev, res]);
     }
   };
 
   const handleDeleteEntry = async (id: string) => {
-    const res = await deleteCalenderEntry(Number(id));
+    const res = await deleteCalenderEntry(id);
     if (!res) return;
-    setEntries((prev) => prev.filter((e) => e.id !== Number(id)));
+    setEntries((prev) => prev.filter((e) => e.id !== id));
   };
 
   return (
